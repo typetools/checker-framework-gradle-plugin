@@ -103,7 +103,7 @@ class CheckerFrameworkPlugin @Inject constructor() : Plugin<Project> {
 
     // A file collection containing the manifest directory, which carries a dependency on the task
     // that creates the directory's contents.
-    val cfManifestFiles = project.files(writeManifestTask.flatMap { it.cfBuildDir })
+    val cfManifestFiles = writeManifestTask.flatMap { it.cfBuildDir }
 
     // Whether to run the Checker Framework on a [JavaCompile] task, by task name.
     // configureJavaCompileTasks sets each value; a task whose value is never set, because
@@ -137,7 +137,7 @@ class CheckerFrameworkPlugin @Inject constructor() : Plugin<Project> {
         ApplyCheckerFrameworkOptions(
           enabled,
           cfExtension.checkers,
-          cfManifestFiles,
+          project.objects.fileCollection().from(cfManifestFiles),
           manifestService,
           wpi2RootDir,
         )
@@ -304,7 +304,7 @@ class CheckerFrameworkPlugin @Inject constructor() : Plugin<Project> {
   private fun configureJavaCompileTasks(
     project: Project,
     cfExtension: CheckerFrameworkExtension,
-    cfManifestFiles: FileCollection,
+    cfManifestFiles: Provider<Directory>,
     cfEnabled: Map<String, Property<Boolean>>,
     wpi2RootDir: Property<File>,
   ) {
@@ -376,7 +376,15 @@ class CheckerFrameworkPlugin @Inject constructor() : Plugin<Project> {
       // directory carries a dependency on the task that writes it, so that task runs only if some
       // compilation uses the Checker Framework.
       val manifestFilesIfEnabled =
-        project.files(enabled.map(ManifestFilesIfEnabled(cfManifestFiles)))
+        project.objects.fileCollection().from(
+          enabled.flatMap { isEnabled ->
+            if (isEnabled) {
+              cfManifestFiles.map { it.asFile }
+            } else {
+              project.provider { emptyList<File>() }
+            }
+          }
+        )
 
       // Declare the manifest directory as an input of the task, in addition to putting it on the
       // annotation processor path below. Other configuration may replace the annotation processor
@@ -727,7 +735,7 @@ class CheckerFrameworkPlugin @Inject constructor() : Plugin<Project> {
    * Returns the Checker Framework manifest files if the Checker Framework is enabled, and no files
    * otherwise.
    */
-  internal class ManifestFilesIfEnabled(private val cfManifestFiles: FileCollection) :
+  internal class ManifestFilesIfEnabled(private val cfManifestFiles: Provider<Directory>) :
     Transformer<Any, Boolean> {
     override fun transform(enabled: Boolean): Any {
       return if (enabled) cfManifestFiles else emptyList<Any>()
